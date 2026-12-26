@@ -61,15 +61,26 @@ def maze_distance(rows_bytes, height, width, start, goal):  # padded-grid BFS
         new_level = my_level + 1
         data = board
         for cell in frontier:
-            for nb in (cell - padded_width, cell + padded_width,
-                       cell - 1, cell + 1):
-                if data[nb] != WALL_BYTE and my_seen[nb] < 0:
-                    my_seen[nb] = new_level
-                    push(nb)
-                    if other_seen[nb] >= 0:
-                        candidate = new_level + other_seen[nb]
-                        if answer < 0 or candidate < answer:
-                            answer = candidate
+            nb = cell - padded_width
+            if data[nb] != WALL_BYTE and my_seen[nb] < 0:
+                my_seen[nb] = new_level; push(nb)
+                if other_seen[nb] >= 0 and (answer < 0 or new_level + other_seen[nb] < answer):
+                    answer = new_level + other_seen[nb]
+            nb = cell + padded_width
+            if data[nb] != WALL_BYTE and my_seen[nb] < 0:
+                my_seen[nb] = new_level; push(nb)
+                if other_seen[nb] >= 0 and (answer < 0 or new_level + other_seen[nb] < answer):
+                    answer = new_level + other_seen[nb]
+            nb = cell - 1
+            if data[nb] != WALL_BYTE and my_seen[nb] < 0:
+                my_seen[nb] = new_level; push(nb)
+                if other_seen[nb] >= 0 and (answer < 0 or new_level + other_seen[nb] < answer):
+                    answer = new_level + other_seen[nb]
+            nb = cell + 1
+            if data[nb] != WALL_BYTE and my_seen[nb] < 0:
+                my_seen[nb] = new_level; push(nb)
+                if other_seen[nb] >= 0 and (answer < 0 or new_level + other_seen[nb] < answer):
+                    answer = new_level + other_seen[nb]
         if expanding_start:
             out_frontier = nxt
             out_level = new_level

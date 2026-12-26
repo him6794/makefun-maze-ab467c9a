@@ -1,152 +1,139 @@
 #!/usr/bin/env python3
-"""Maze shortest path: level-synchronous bidirectional BFS.
+"""Shortest path in a maze: level-synchronous bidirectional breadth-first search.
 
-Reads one batch of mazes (T, then H W + H grid rows per maze) and prints
-one line per maze: fewest steps from S to E, or -1.
+Input is a batch of mazes (a count T, then for each maze its height and
+width followed by that many grid rows). Output is one line per maze: the
+fewest steps from S to E, or -1 when E is unreachable.
 
-Bidirectional BFS expands the smaller frontier one level at a time.
-When a newly reached cell was already visited by the other side, the
-candidate length is df + 1 + dist_other[cell]. The answer is the
-minimum over the whole level; the search stops once
-df + db + 1 >= best, since no later level can improve it.
+The search expands the smaller frontier one level at a time. A cell newly
+reached by one side that the other side already knows gives a candidate
+answer of (new level) + (other side's distance); the best such candidate
+over the whole level is kept, and expansion stops once the sum of the two
+current levels plus one can no longer beat it. Grids are padded with a
+wall border so neighbour tests need no bounds checks.
 """
 
 import os
 import sys
-from array import array
 
-WALL = 35  # ord('#')
+WALL_BYTE = 35  # ord('#')
 
 
-def shortest_path(grid, h, w, start, goal):
-    """grid: flat bytes of length h * w. start/goal: flat indices."""
+def maze_distance(rows_bytes, height, width, start, goal):  # padded-grid BFS
+    """rows_bytes: flat grid bytes of length height * width.
+    start/goal: flat indices. Returns the shortest step count or -1."""
     if start == goal:
         return 0
-    # Pad with a wall border so BFS needs no edge checks.
-    W = w + 2
-    padded = bytearray(b"#" * (W * (h + 2)))
-    for r in range(h):
-        padded[(r + 1) * W + 1:(r + 1) * W + 1 + w] = grid[r * w:(r + 1) * w]
-    grid = bytes(padded)
-    start = (start // w + 1) * W + 1 + (start % w)
-    goal = (goal // w + 1) * W + 1 + (goal % w)
-    n = W * (h + 2)
-    dist_f = [-1] * n
-    dist_b = [-1] * n
-    front = [start]
-    back = [goal]
-    dist_f[start] = 0
-    dist_b[goal] = 0
-    df = 0  # distance of `front` cells from S
-    db = 0  # distance of `back` cells from G
-    best = -1
+    padded_width = width + 2
+    padded = bytearray(b"#" * (padded_width * (height + 2)))
+    for r in range(height):
+        padded[(r + 1) * padded_width + 1:
+               (r + 1) * padded_width + 1 + width] = \
+            rows_bytes[r * width:(r + 1) * width]
+    board = bytes(padded)
+    origin = (start // width + 1) * padded_width + 1 + (start % width)
+    target = (goal // width + 1) * padded_width + 1 + (goal % width)
+    total = padded_width * (height + 2)
+    seen_from_start = [-1] * total
+    seen_from_goal = [-1] * total
+    out_frontier = [origin]
+    in_frontier = [target]
+    seen_from_start[origin] = 0
+    seen_from_goal[target] = 0
+    out_level = 0
+    in_level = 0
+    answer = -1
 
-    while front and back:
-        if len(front) <= len(back):
-            dist_self, dist_other = dist_f, dist_b
-            frontier, d_self = front, df
-            from_front = True
+    while out_frontier and in_frontier:
+        if len(out_frontier) <= len(in_frontier):
+            my_seen, other_seen = seen_from_start, seen_from_goal
+            frontier, my_level = out_frontier, out_level
+            expanding_start = True
         else:
-            dist_self, dist_other = dist_b, dist_f
-            frontier, d_self = back, db
-            from_front = False
-        d_other = db if from_front else df
-        if best != -1 and d_self + d_other + 1 >= best:
+            my_seen, other_seen = seen_from_goal, seen_from_start
+            frontier, my_level = in_frontier, in_level
+            expanding_start = False
+        other_level = in_level if expanding_start else out_level
+        if answer != -1 and my_level + other_level + 1 >= answer:
             break
         nxt = []
-        add = nxt.append
-        nd = d_self + 1
-        _g = grid; _ds = dist_self; _do = dist_other
-        for idx in frontier:
-            j = idx - W
-            if _g[j] != WALL and _ds[j] < 0:
-                _ds[j] = nd; add(j)
-                if _do[j] >= 0:
-                    cand = nd + _do[j]
-                    if best < 0 or cand < best: best = cand
-            j = idx + W
-            if _g[j] != WALL and _ds[j] < 0:
-                _ds[j] = nd; add(j)
-                if _do[j] >= 0:
-                    cand = nd + _do[j]
-                    if best < 0 or cand < best: best = cand
-            j = idx - 1
-            if _g[j] != WALL and _ds[j] < 0:
-                _ds[j] = nd; add(j)
-                if _do[j] >= 0:
-                    cand = nd + _do[j]
-                    if best < 0 or cand < best: best = cand
-            j = idx + 1
-            if _g[j] != WALL and _ds[j] < 0:
-                _ds[j] = nd; add(j)
-                if _do[j] >= 0:
-                    cand = nd + _do[j]
-                    if best < 0 or cand < best: best = cand
-        if from_front:
-            front = nxt
-            df = nd
+        push = nxt.append
+        new_level = my_level + 1
+        data = board
+        for cell in frontier:
+            for nb in (cell - padded_width, cell + padded_width,
+                       cell - 1, cell + 1):
+                if data[nb] != WALL_BYTE and my_seen[nb] < 0:
+                    my_seen[nb] = new_level
+                    push(nb)
+                    if other_seen[nb] >= 0:
+                        candidate = new_level + other_seen[nb]
+                        if answer < 0 or candidate < answer:
+                            answer = candidate
+        if expanding_start:
+            out_frontier = nxt
+            out_level = new_level
         else:
-            back = nxt
-            db = nd
-    return best
+            in_frontier = nxt
+            in_level = new_level
+    return answer
 
 
-def solve_data(data: bytes):
-    """Parse a whole input file and return the list of answers."""
-    lines = data.split(b'\n')
+def solve_batch(data):
+    """Parse a whole input file and return one answer per maze."""
+    lines = data.split(b"\n")
     if not lines or not lines[0]:
         return []
-    t = int(lines[0])
+    count = int(lines[0])
     pos = 1
-    answers = []
-    for _ in range(t):
-        h, w = map(int, lines[pos].split())
+    results = []
+    for _ in range(count):
+        height, width = map(int, lines[pos].split())
         pos += 1
-        rows = lines[pos:pos + h]
-        pos += h
+        rows = lines[pos:pos + height]
+        pos += height
         start = goal = -1
         for r, row in enumerate(rows):
             if start < 0:
-                p = row.find(b'S')
-                if p >= 0:
-                    start = r * w + p
+                hit = row.find(b"S")
+                if hit >= 0:
+                    start = r * width + hit
             if goal < 0:
-                p = row.find(b"E")
-                if p >= 0:
-                    goal = r * w + p
+                hit = row.find(b"E")
+                if hit >= 0:
+                    goal = r * width + hit
             if start >= 0 and goal >= 0:
                 break
         if start < 0 or goal < 0:
-            answers.append(-1)
+            results.append(-1)
             continue
-        # Only the grid rows up to max(S,G) row may be needed for locating,
-        # but BFS needs the full grid; join all rows (rows were sliced
-        # fully above, the early break only stopped the find loop).
-        grid = b''.join(rows)
-        answers.append(shortest_path(grid, h, w, start, goal))
-    return answers
+        results.append(maze_distance(b"".join(rows), height, width,
+                                     start, goal))
+    return results
 
 
 def main():
-    in_dir = os.environ.get('MAKEFUN_INPUT_DIR')
-    out_dir = os.environ.get('MAKEFUN_OUTPUT_DIR')
+    in_dir = os.environ.get("MAKEFUN_INPUT_DIR")
+    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR")
     if in_dir and out_dir:
         try:
-            names = sorted(n for n in os.listdir(in_dir) if n.endswith('.in'))
+            names = sorted(n for n in os.listdir(in_dir)
+                           if n.endswith(".in"))
         except OSError:
             names = []
         if names:
             os.makedirs(out_dir, exist_ok=True)
             for name in names:
-                with open(os.path.join(in_dir, name), 'rb') as f:
-                    data = f.read()
-                out_name = name[:-3] + '.out'
-                with open(os.path.join(out_dir, out_name), 'w') as f:
-                    f.write('\n'.join(map(str, solve_data(data))) + '\n')
+                with open(os.path.join(in_dir, name), "rb") as fh:
+                    payload = fh.read()
+                with open(os.path.join(out_dir, name[:-3] + ".out"),
+                          "w") as fh:
+                    fh.write("\n".join(map(str, solve_batch(payload)))
+                             + "\n")
             return
-    data = sys.stdin.buffer.read()
-    sys.stdout.write('\n'.join(map(str, solve_data(data))) + '\n')
+    sys.stdout.write("\n".join(map(str, solve_batch(sys.stdin.buffer.read())))
+                     + "\n")
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

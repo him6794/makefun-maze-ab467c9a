@@ -61,15 +61,15 @@ def maze_distance(rows_bytes, height, width, start, goal):  # padded-grid BFS
         new_level = my_level + 1
         data = board
         wall = WALL_BYTE
-        _os = other_seen
+        _os = other_seen; _pw = padded_width
         for cell in frontier:
-            nb = cell - padded_width
+            nb = cell - _pw
             if my_seen[nb] < 0 and data[nb] != wall:
                 my_seen[nb] = new_level; push(nb)
                 od = _os[nb]
                 if od >= 0 and (answer < 0 or new_level + od < answer):
                     answer = new_level + od
-            nb = cell + padded_width
+            nb = cell + _pw
             if my_seen[nb] < 0 and data[nb] != wall:
                 my_seen[nb] = new_level; push(nb)
                 od = _os[nb]
